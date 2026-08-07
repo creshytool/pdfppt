@@ -1,6 +1,6 @@
 <div class="p2pc-wrapper" id="p2pc-wrapper">
     <h2 class="p2pc-main-title">PDF to PPT Converter</h2>
-    <p class="p2pc-main-subtitle">Transform your PDF document(s) into PowerPoint presentations (PPTX) instantly.</p>
+    <p class="p2pc-main-subtitle">Transform your PDF document(s) into PowerPoint presentations (PPTX) instantly — with per-page notes, blank-page skipping, and password support.</p>
 
     <div class="p2pc-controls">
         <div class="p2pc-drop-zone" id="p2pc-drop-zone" tabindex="0" role="button" aria-label="Select or drop PDF files to convert to PowerPoint">
@@ -13,17 +13,13 @@
         </div>
 
         <div id="p2pc-queue-panel" class="p2pc-queue-panel" style="display:none;">
-            <p class="p2pc-panel-title">Files Ready (<span id="p2pc-file-count">0</span>)</p>
+            <p class="p2pc-panel-title">Files Ready (<span id="p2pc-file-count">0</span>) · <span id="p2pc-page-total">0</span> total page(s)</p>
             <div id="p2pc-file-list" class="p2pc-file-list"></div>
+            <p class="p2pc-reorder-hint" id="p2pc-reorder-hint" style="display:none;">Use ↑ / ↓ to set the order files will appear in the combined presentation.</p>
         </div>
 
         <div id="p2pc-options" class="p2pc-options-panel" style="display:none;">
-            <p class="p2pc-panel-title">Conversion Options</p>
-
-            <div class="p2pc-thumb-row" id="p2pc-thumb-row" style="display:none;">
-                <img id="p2pc-thumb-img" alt="First page preview">
-                <span class="p2pc-thumb-label">Page 1 Preview</span>
-            </div>
+            <p class="p2pc-panel-title">Conversion Options <button type="button" id="p2pc-reset-options-btn" class="p2pc-inline-link-btn">Reset to defaults</button></p>
 
             <div class="p2pc-option-grid">
                 <div class="p2pc-option-item">
@@ -48,12 +44,33 @@
                 <div class="p2pc-option-item">
                     <label for="p2pc-out-name">Output File Name</label>
                     <input type="text" id="p2pc-out-name" placeholder="Presentation">
+                    <span class="p2pc-field-hint">Use {name}, {index}, {date} as placeholders for batch naming</span>
+                </div>
+                <div class="p2pc-option-item">
+                    <label for="p2pc-fit-mode">Page Fit</label>
+                    <select id="p2pc-fit-mode">
+                        <option value="cover" selected>Fill slide (may crop edges)</option>
+                        <option value="contain">Fit whole page (may show bars)</option>
+                    </select>
+                </div>
+                <div class="p2pc-option-item" id="p2pc-bg-color-item">
+                    <label for="p2pc-bg-color">Bar / Background Color</label>
+                    <input type="color" id="p2pc-bg-color" value="#ffffff">
                 </div>
             </div>
 
             <div class="p2pc-checkbox-row">
                 <label class="p2pc-checkbox-label">
                     <input type="checkbox" id="p2pc-slide-numbers"> Add slide numbers
+                </label>
+                <label class="p2pc-checkbox-label">
+                    <input type="checkbox" id="p2pc-title-slide"> Add a title slide per file
+                </label>
+                <label class="p2pc-checkbox-label">
+                    <input type="checkbox" id="p2pc-speaker-notes"> Add page text as speaker notes
+                </label>
+                <label class="p2pc-checkbox-label">
+                    <input type="checkbox" id="p2pc-skip-blank"> Skip blank pages
                 </label>
                 <label class="p2pc-checkbox-label" id="p2pc-combine-wrap" style="display:none;">
                     <input type="checkbox" id="p2pc-combine-files"> Combine all PDFs into one PPTX
@@ -75,6 +92,9 @@
             <span id="p2pc-status-bar" class="p2pc-status-msg"></span>
             <span id="p2pc-progress-pct" class="p2pc-progress-pct">0%</span>
         </div>
+        <div class="p2pc-progress-info p2pc-progress-eta">
+            <span id="p2pc-eta-text"></span>
+        </div>
         <button id="p2pc-cancel-btn" class="p2pc-btn p2pc-btn-cancel" type="button">Cancel Conversion</button>
     </div>
 
@@ -88,8 +108,22 @@
     <div id="p2pc-error-area" class="p2pc-error-msg" style="display:none;"></div>
 </div>
 
+<!-- Password prompt modal -->
+<div id="p2pc-pw-modal" class="p2pc-modal-backdrop" style="display:none;">
+    <div class="p2pc-modal-box">
+        <h4>Password required</h4>
+        <p id="p2pc-pw-modal-text">This PDF is password-protected. Enter the password to continue:</p>
+        <input type="password" id="p2pc-pw-input" class="p2pc-pw-input" placeholder="Password">
+        <div class="p2pc-modal-btn-row">
+            <button type="button" id="p2pc-pw-cancel" class="p2pc-btn p2pc-btn-secondary">Skip this file</button>
+            <button type="button" id="p2pc-pw-submit" class="p2pc-btn p2pc-btn-primary">Unlock</button>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
 
 <style>
     #p2pc-wrapper, #p2pc-wrapper *, #p2pc-wrapper *::before, #p2pc-wrapper *::after { box-sizing: border-box; }
@@ -106,26 +140,35 @@
     #p2pc-wrapper .p2pc-sublabel { font-size: 12px; color: #999; margin-top: 6px; }
 
     #p2pc-wrapper .p2pc-queue-panel, #p2pc-wrapper .p2pc-options-panel { background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #edf2f7; margin-bottom: 20px; text-align: left; }
-    #p2pc-wrapper .p2pc-panel-title { font-weight: 700; color: #2c3e50; margin: 0 0 12px; }
-    #p2pc-wrapper .p2pc-file-list { display: flex; flex-direction: column; gap: 8px; }
-    #p2pc-wrapper .p2pc-file-row { display: flex; align-items: center; justify-content: space-between; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
-    #p2pc-wrapper .p2pc-file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #p2pc-wrapper .p2pc-file-warning { font-size: 11px; color: #b45309; margin-top: 4px; }
-    #p2pc-wrapper .p2pc-file-remove { background: #eb5757; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; flex-shrink: 0; margin-left: 10px; }
-    #p2pc-wrapper .p2pc-file-remove:hover { background: #c0392b; }
+    #p2pc-wrapper .p2pc-panel-title { font-weight: 700; color: #2c3e50; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    #p2pc-wrapper .p2pc-inline-link-btn { background: none; border: none; color: #d35400; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: underline; padding: 0; }
+    #p2pc-wrapper .p2pc-reorder-hint { font-size: 11px; color: #888; margin: 8px 0 0; }
 
-    #p2pc-wrapper .p2pc-thumb-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-    #p2pc-wrapper .p2pc-thumb-row img { width: 70px; height: auto; border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    #p2pc-wrapper .p2pc-thumb-label { font-size: 12px; color: #888; }
+    #p2pc-wrapper .p2pc-file-list { display: flex; flex-direction: column; gap: 8px; }
+    #p2pc-wrapper .p2pc-file-row { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    #p2pc-wrapper .p2pc-file-thumb { width: 36px; height: 46px; object-fit: cover; border: 1px solid #e2e8f0; border-radius: 4px; background: #f4f4f4; flex-shrink: 0; }
+    #p2pc-wrapper .p2pc-file-thumb-placeholder { width: 36px; height: 46px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f4f4f4; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #bbb; }
+    #p2pc-wrapper .p2pc-file-main { flex: 1; min-width: 0; }
+    #p2pc-wrapper .p2pc-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; font-weight: 600; color: #2c3e50; }
+    #p2pc-wrapper .p2pc-file-meta { font-size: 11px; color: #888; }
+    #p2pc-wrapper .p2pc-file-warning { font-size: 11px; color: #b45309; margin-top: 2px; }
+    #p2pc-wrapper .p2pc-file-btns { display: flex; gap: 4px; flex-shrink: 0; }
+    #p2pc-wrapper .p2pc-icon-btn { background: #eef1f5; color: #2c3e50; border: none; border-radius: 6px; width: 26px; height: 26px; cursor: pointer; font-size: 12px; line-height: 1; }
+    #p2pc-wrapper .p2pc-icon-btn:hover:not(:disabled) { background: #dde3ea; }
+    #p2pc-wrapper .p2pc-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    #p2pc-wrapper .p2pc-file-remove { background: #eb5757; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; flex-shrink: 0; }
+    #p2pc-wrapper .p2pc-file-remove:hover { background: #c0392b; }
 
     #p2pc-wrapper .p2pc-option-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
     #p2pc-wrapper .p2pc-option-item { display: flex; flex-direction: column; }
     #p2pc-wrapper .p2pc-option-item label { font-size: 13px; font-weight: 600; color: #2c3e50; margin-bottom: 6px; }
     #p2pc-wrapper .p2pc-option-item select, #p2pc-wrapper .p2pc-option-item input[type="text"] { padding: 10px 12px; border-radius: 8px; border: 1px solid #d0d7e2; font-size: 14px; width: 100%; background: #fff; color: #333; }
+    #p2pc-wrapper .p2pc-option-item input[type="color"] { width: 100%; height: 40px; padding: 4px; border-radius: 8px; border: 1px solid #d0d7e2; background: #fff; cursor: pointer; }
     #p2pc-wrapper .p2pc-option-item select:focus, #p2pc-wrapper .p2pc-option-item input[type="text"]:focus { outline: 2px solid #d35400; border-color: #d35400; }
+    #p2pc-wrapper .p2pc-field-hint { font-size: 10px; color: #999; margin-top: 4px; }
     @media (max-width: 600px) { #p2pc-wrapper .p2pc-option-grid { grid-template-columns: 1fr; } }
 
-    #p2pc-wrapper .p2pc-checkbox-row { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 18px; }
+    #p2pc-wrapper .p2pc-checkbox-row { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
     #p2pc-wrapper .p2pc-checkbox-label { font-size: 13px; color: #2c3e50; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 
     #p2pc-wrapper .p2pc-btn-row { display: flex; gap: 12px; flex-wrap: wrap; }
@@ -142,11 +185,20 @@
     #p2pc-wrapper .p2pc-progress-track { background: #e2e8f0; border-radius: 20px; height: 14px; overflow: hidden; width: 100%; }
     #p2pc-wrapper .p2pc-progress-bar { background: linear-gradient(90deg, #d35400, #e67e22); height: 100%; width: 0%; transition: width 0.25s ease; border-radius: 20px; }
     #p2pc-wrapper .p2pc-progress-info { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; font-weight: 600; color: #2c3e50; }
+    #p2pc-wrapper .p2pc-progress-eta { font-weight: 400; color: #888; font-size: 12px; margin-top: 2px; }
 
     #p2pc-wrapper .p2pc-download-section { background: #f0fff4; padding: 25px; border-radius: 15px; border: 1px dashed #27ae60; text-align: center; margin-top: 20px; }
     #p2pc-wrapper .p2pc-success-icon { font-size: 36px; }
     #p2pc-wrapper #p2pc-download-links-container { font-weight: bold; color: #27ae60; margin: 10px 0 18px; font-size: 14px; }
     #p2pc-wrapper .p2pc-error-msg { background: #fdecea; color: #c0392b; border: 1px solid #f5c6cb; padding: 14px 18px; border-radius: 10px; margin-top: 18px; font-size: 14px; text-align: left; }
+
+    #p2pc-pw-modal.p2pc-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 99999; font-family: 'Segoe UI', Arial, sans-serif; }
+    #p2pc-pw-modal .p2pc-modal-box { background: #fff; border-radius: 14px; padding: 26px; width: 320px; max-width: 90vw; box-shadow: 0 20px 50px rgba(0,0,0,0.25); text-align: left; }
+    #p2pc-pw-modal h4 { margin: 0 0 8px; color: #2c3e50; }
+    #p2pc-pw-modal p { margin: 0 0 14px; font-size: 13px; color: #666; }
+    #p2pc-pw-modal .p2pc-pw-input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #d0d7e2; font-size: 14px; margin-bottom: 16px; }
+    #p2pc-pw-modal .p2pc-modal-btn-row { display: flex; gap: 10px; }
+    #p2pc-pw-modal .p2pc-modal-btn-row .p2pc-btn { padding: 10px; font-size: 13px; min-width: 0; }
 
     @media (max-width: 650px) {
         #p2pc-wrapper { padding: 28px 15px; }
@@ -174,17 +226,35 @@
     }
 
     const LARGE_FILE_WARNING_BYTES = 150 * 1024 * 1024; // 150 MB
+    const SETTINGS_KEY = 'p2pc_settings_v1';
+    const DEFAULT_SETTINGS = {
+        slideSize: '16x9', quality: '2', fitMode: 'cover', bgColor: '#ffffff',
+        slideNumbers: false, titleSlide: false, speakerNotes: false, skipBlank: false
+    };
 
     const fileInput = document.getElementById('p2pc-file-input');
     const dropZone = document.getElementById('p2pc-drop-zone');
     const queuePanel = document.getElementById('p2pc-queue-panel');
     const fileList = document.getElementById('p2pc-file-list');
     const fileCountEl = document.getElementById('p2pc-file-count');
+    const pageTotalEl = document.getElementById('p2pc-page-total');
+    const reorderHint = document.getElementById('p2pc-reorder-hint');
     const optionsPanel = document.getElementById('p2pc-options');
     const combineWrap = document.getElementById('p2pc-combine-wrap');
     const combineCheckbox = document.getElementById('p2pc-combine-files');
-    const thumbRow = document.getElementById('p2pc-thumb-row');
-    const thumbImg = document.getElementById('p2pc-thumb-img');
+
+    const slideSizeSelect = document.getElementById('p2pc-slide-size');
+    const qualitySelect = document.getElementById('p2pc-quality');
+    const pageRangeInput = document.getElementById('p2pc-page-range');
+    const outNameInput = document.getElementById('p2pc-out-name');
+    const fitModeSelect = document.getElementById('p2pc-fit-mode');
+    const bgColorItem = document.getElementById('p2pc-bg-color-item');
+    const bgColorInput = document.getElementById('p2pc-bg-color');
+    const slideNumbersCb = document.getElementById('p2pc-slide-numbers');
+    const titleSlideCb = document.getElementById('p2pc-title-slide');
+    const speakerNotesCb = document.getElementById('p2pc-speaker-notes');
+    const skipBlankCb = document.getElementById('p2pc-skip-blank');
+    const resetOptionsBtn = document.getElementById('p2pc-reset-options-btn');
 
     const processBtn = document.getElementById('p2pc-process-btn');
     const resetBtn = document.getElementById('p2pc-reset-btn');
@@ -195,29 +265,129 @@
     const progressBar = document.getElementById('p2pc-progress-bar');
     const progressPct = document.getElementById('p2pc-progress-pct');
     const status = document.getElementById('p2pc-status-bar');
+    const etaText = document.getElementById('p2pc-eta-text');
     const resultArea = document.getElementById('p2pc-result-area');
     const linksContainer = document.getElementById('p2pc-download-links-container');
     const errorArea = document.getElementById('p2pc-error-area');
 
-    let queuedFiles = [];
+    const pwModal = document.getElementById('p2pc-pw-modal');
+    const pwModalText = document.getElementById('p2pc-pw-modal-text');
+    const pwInput = document.getElementById('p2pc-pw-input');
+    const pwSubmit = document.getElementById('p2pc-pw-submit');
+    const pwCancel = document.getElementById('p2pc-pw-cancel');
+
+    let queuedFiles = []; // { file, data, password, pageCount, thumb }
     let cancelRequested = false;
     let errorHideTimer = null;
+    let convertStartTime = 0;
 
+    /* ---------- settings persistence ---------- */
+    function loadSettings() {
+        let s = {};
+        try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { s = {}; }
+        s = Object.assign({}, DEFAULT_SETTINGS, s);
+        slideSizeSelect.value = s.slideSize;
+        qualitySelect.value = s.quality;
+        fitModeSelect.value = s.fitMode;
+        bgColorInput.value = s.bgColor;
+        slideNumbersCb.checked = s.slideNumbers;
+        titleSlideCb.checked = s.titleSlide;
+        speakerNotesCb.checked = s.speakerNotes;
+        skipBlankCb.checked = s.skipBlank;
+        toggleBgColorVisibility();
+    }
+    function saveSettings() {
+        const s = {
+            slideSize: slideSizeSelect.value, quality: qualitySelect.value,
+            fitMode: fitModeSelect.value, bgColor: bgColorInput.value,
+            slideNumbers: slideNumbersCb.checked, titleSlide: titleSlideCb.checked,
+            speakerNotes: speakerNotesCb.checked, skipBlank: skipBlankCb.checked
+        };
+        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch (e) { /* ignore quota errors */ }
+    }
+    [slideSizeSelect, qualitySelect, fitModeSelect, bgColorInput, slideNumbersCb, titleSlideCb, speakerNotesCb, skipBlankCb].forEach(el => {
+        el.addEventListener('change', () => { saveSettings(); toggleBgColorVisibility(); });
+    });
+    function toggleBgColorVisibility() {
+        bgColorItem.style.display = fitModeSelect.value === 'contain' ? 'flex' : 'none';
+    }
+    resetOptionsBtn.addEventListener('click', () => {
+        try { localStorage.removeItem(SETTINGS_KEY); } catch (e) {}
+        loadSettings();
+    });
+    loadSettings();
+
+    /* ---------- helpers ---------- */
     function showError(msg) {
         errorArea.innerText = msg;
         errorArea.style.display = 'block';
         if (errorHideTimer) clearTimeout(errorHideTimer);
-        errorHideTimer = setTimeout(() => { errorArea.style.display = 'none'; }, 7000);
+        errorHideTimer = setTimeout(() => { errorArea.style.display = 'none'; }, 8000);
     }
-
     function librariesReady() {
-        if (!window['pdfjs-dist/build/pdf'] || !window.PptxGenJS) {
+        if (!window['pdfjs-dist/build/pdf'] || !window.PptxGenJS || !window.JSZip) {
             showError('Converter library failed to load — check your connection/ad-blocker and reload the page.');
             return false;
         }
         return true;
     }
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+    function formatSeconds(sec) {
+        if (!isFinite(sec) || sec < 0) return '';
+        if (sec < 60) return Math.ceil(sec) + 's';
+        return Math.floor(sec / 60) + 'm ' + Math.round(sec % 60) + 's';
+    }
 
+    function askPassword(fileName) {
+        return new Promise((resolve) => {
+            pwModalText.textContent = '"' + fileName + '" is password-protected. Enter the password to continue:';
+            pwInput.value = '';
+            pwModal.style.display = 'flex';
+            setTimeout(() => pwInput.focus(), 50);
+
+            function cleanup(result) {
+                pwModal.style.display = 'none';
+                pwSubmit.removeEventListener('click', onSubmit);
+                pwCancel.removeEventListener('click', onCancel);
+                pwInput.removeEventListener('keydown', onKey);
+                resolve(result);
+            }
+            function onSubmit() { cleanup(pwInput.value); }
+            function onCancel() { cleanup(null); }
+            function onKey(e) { if (e.key === 'Enter') onSubmit(); }
+
+            pwSubmit.addEventListener('click', onSubmit);
+            pwCancel.addEventListener('click', onCancel);
+            pwInput.addEventListener('keydown', onKey);
+        });
+    }
+
+    /* Try to open a PDF, prompting for a password up to 3 times if needed.
+       Returns the pdf.js document, or null if the user gave up / it failed. */
+    async function openPdfWithPasswordRetry(data, fileName, existingPassword) {
+        let password = existingPassword || undefined;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                const params = { data: data.slice() };
+                if (password) params.password = password;
+                const doc = await pdfjsLib.getDocument(params).promise;
+                return { doc, password };
+            } catch (err) {
+                const isPasswordErr = err && (err.name === 'PasswordException' || /password/i.test(err.message || ''));
+                if (!isPasswordErr) throw err;
+                password = await askPassword(fileName);
+                if (password === null) return { doc: null, password: null }; // user skipped
+            }
+        }
+        showError('"' + fileName + '" — too many incorrect password attempts; skipping.');
+        return { doc: null, password: null };
+    }
+
+    /* ---------- queue management ---------- */
     function resetAll() {
         queuedFiles = [];
         fileInput.value = '';
@@ -225,47 +395,88 @@
         queuePanel.style.display = 'none';
         optionsPanel.style.display = 'none';
         combineWrap.style.display = 'none';
-        thumbRow.style.display = 'none';
+        reorderHint.style.display = 'none';
         resultArea.style.display = 'none';
         progressWrap.style.display = 'none';
         errorArea.style.display = 'none';
-        document.getElementById('p2pc-page-range').value = '';
-        document.getElementById('p2pc-out-name').value = '';
-        document.getElementById('p2pc-slide-numbers').checked = false;
-        combineCheckbox.checked = false;
+        pageRangeInput.value = '';
+        outNameInput.value = '';
+    }
+
+    function updatePageTotal() {
+        const total = queuedFiles.reduce((sum, f) => sum + (f.pageCount || 0), 0);
+        pageTotalEl.textContent = total;
     }
 
     function renderQueue() {
         fileList.innerHTML = '';
         fileCountEl.innerText = queuedFiles.length;
+        updatePageTotal();
         queuedFiles.forEach((f, idx) => {
             const row = document.createElement('div');
             row.className = 'p2pc-file-row';
+
+            const thumbHtml = f.thumb
+                ? '<img class="p2pc-file-thumb" src="' + f.thumb + '" alt="Preview of ' + escapeHtml(f.file.name) + '">'
+                : '<div class="p2pc-file-thumb-placeholder">📄</div>';
+
             const sizeKb = (f.file.size / 1024).toFixed(0);
+            const pageInfo = f.pageCount ? f.pageCount + ' page(s)' : (f.error ? 'unreadable' : 'reading…');
             const warning = f.file.size > LARGE_FILE_WARNING_BYTES
                 ? '<div class="p2pc-file-warning">Very large — may slow down or crash your browser.</div>' : '';
-            row.innerHTML = '<span>' + escapeHtml(f.file.name) + ' (' + sizeKb + ' KB)' + warning + '</span>';
-            const removeBtn = document.createElement('button');
-            removeBtn.type = 'button';
-            removeBtn.className = 'p2pc-file-remove';
-            removeBtn.innerText = 'Remove';
-            removeBtn.onclick = () => {
+            const errWarning = f.error ? '<div class="p2pc-file-warning">' + escapeHtml(f.error) + '</div>' : '';
+
+            row.innerHTML =
+                thumbHtml +
+                '<div class="p2pc-file-main">' +
+                    '<span class="p2pc-file-name">' + escapeHtml(f.file.name) + '</span>' +
+                    '<span class="p2pc-file-meta">' + sizeKb + ' KB · ' + pageInfo + '</span>' +
+                    warning + errWarning +
+                '</div>' +
+                '<div class="p2pc-file-btns">' +
+                    '<button type="button" class="p2pc-icon-btn" data-act="up" ' + (idx === 0 ? 'disabled' : '') + ' title="Move up">↑</button>' +
+                    '<button type="button" class="p2pc-icon-btn" data-act="down" ' + (idx === queuedFiles.length - 1 ? 'disabled' : '') + ' title="Move down">↓</button>' +
+                '</div>' +
+                '<button type="button" class="p2pc-file-remove" data-act="remove">Remove</button>';
+
+            row.querySelector('[data-act="up"]').addEventListener('click', () => { moveItem(idx, -1); });
+            row.querySelector('[data-act="down"]').addEventListener('click', () => { moveItem(idx, 1); });
+            row.querySelector('[data-act="remove"]').addEventListener('click', () => {
                 queuedFiles.splice(idx, 1);
                 if (queuedFiles.length === 0) { resetAll(); return; }
                 renderQueue();
                 combineWrap.style.display = queuedFiles.length > 1 ? 'flex' : 'none';
-            };
-            row.appendChild(removeBtn);
+                reorderHint.style.display = queuedFiles.length > 1 ? 'block' : 'none';
+            });
+
             fileList.appendChild(row);
         });
         queuePanel.style.display = queuedFiles.length ? 'block' : 'none';
         combineWrap.style.display = queuedFiles.length > 1 ? 'flex' : 'none';
+        reorderHint.style.display = queuedFiles.length > 1 ? 'block' : 'none';
     }
 
-    function escapeHtml(str) {
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
+    function moveItem(idx, dir) {
+        const newIdx = idx + dir;
+        if (newIdx < 0 || newIdx >= queuedFiles.length) return;
+        const tmp = queuedFiles[idx];
+        queuedFiles[idx] = queuedFiles[newIdx];
+        queuedFiles[newIdx] = tmp;
+        renderQueue();
+    }
+
+    async function makeThumb(pdfDoc) {
+        try {
+            const page = await pdfDoc.getPage(1);
+            const viewport = page.getViewport({ scale: 0.2 });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+            const url = canvas.toDataURL('image/jpeg', 0.7);
+            canvas.width = 0; canvas.height = 0;
+            return url;
+        } catch (e) { return null; }
     }
 
     async function addFiles(newFiles) {
@@ -276,42 +487,36 @@
             showError('Please select valid PDF file(s) only.');
             return;
         }
+
         for (const file of pdfFiles) {
             if (file.size > LARGE_FILE_WARNING_BYTES) {
                 showError('"' + file.name + '" is very large and may slow down or crash your browser.');
             }
+            const entry = { file, data: null, password: null, pageCount: 0, thumb: null, error: null };
+            queuedFiles.push(entry);
+            renderQueue();
+
             try {
                 const buffer = await file.arrayBuffer();
-                queuedFiles.push({ file, data: new Uint8Array(buffer) });
+                entry.data = new Uint8Array(buffer);
+                const result = await openPdfWithPasswordRetry(entry.data, file.name, null);
+                if (!result.doc) {
+                    entry.error = 'Skipped (no password provided)';
+                } else {
+                    entry.password = result.password;
+                    entry.pageCount = result.doc.numPages;
+                    entry.thumb = await makeThumb(result.doc);
+                }
             } catch (err) {
-                showError('Could not read "' + file.name + '": ' + (err && err.message ? err.message : 'unknown error'));
+                entry.error = 'Could not read this PDF: ' + (err && err.message ? err.message : 'unknown error');
             }
+            renderQueue();
         }
-        renderQueue();
+
         optionsPanel.style.display = 'block';
         resultArea.style.display = 'none';
-
-        if (!document.getElementById('p2pc-out-name').value && queuedFiles.length) {
-            document.getElementById('p2pc-out-name').value = queuedFiles[0].file.name.replace(/\.[^/.]+$/, '');
-        }
-
-        if (queuedFiles.length) {
-            try {
-                const firstDoc = await pdfjsLib.getDocument({ data: queuedFiles[0].data.slice() }).promise;
-                const page = await firstDoc.getPage(1);
-                const viewport = page.getViewport({ scale: 0.3 });
-                const canvas = document.createElement('canvas');
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-                thumbImg.src = canvas.toDataURL('image/png');
-                thumbRow.style.display = 'flex';
-            } catch (e) {
-                thumbRow.style.display = 'none';
-                const isPasswordErr = e && (e.name === 'PasswordException' || /password/i.test(e.message || ''));
-                if (isPasswordErr) showError('"' + queuedFiles[0].file.name + '" appears to be password-protected and cannot be previewed or converted.');
-                /* otherwise preview is optional, ignore failures */
-            }
+        if (!outNameInput.value && queuedFiles.length) {
+            outNameInput.value = queuedFiles[0].file.name.replace(/\.[^/.]+$/, '');
         }
     }
 
@@ -319,7 +524,6 @@
         if (e.target.files.length) addFiles(e.target.files);
         fileInput.value = '';
     });
-
     ['dragenter', 'dragover'].forEach(evt => {
         dropZone.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('p2pc-dragover'); });
     });
@@ -337,15 +541,15 @@
     convertAnotherBtn.onclick = resetAll;
     cancelBtn.onclick = () => { cancelRequested = true; status.innerText = 'Cancelling...'; };
 
+    /* ---------- page range parsing ---------- */
     function parsePageRange(rangeStr, totalPages) {
         if (!rangeStr || !rangeStr.trim()) {
             return Array.from({ length: totalPages }, (_, i) => i + 1);
         }
         const pages = new Set();
-        const parts = rangeStr.split(',');
-        for (let part of parts) {
+        rangeStr.split(',').forEach(part => {
             part = part.trim();
-            if (!part) continue;
+            if (!part) return;
             if (part.includes('-')) {
                 const bounds = part.split('-').map(n => parseInt(n.trim(), 10));
                 const a = bounds[0], b = bounds[1];
@@ -358,12 +562,44 @@
                 const n = parseInt(part, 10);
                 if (!isNaN(n) && n >= 1 && n <= totalPages) pages.add(n);
             }
-        }
+        });
         return Array.from(pages).sort((x, y) => x - y);
     }
 
+    function applyNamePattern(pattern, name, index, total) {
+        const date = new Date().toISOString().slice(0, 10);
+        let out = pattern
+            .replace(/\{name\}/gi, name)
+            .replace(/\{date\}/gi, date)
+            .replace(/\{index\}/gi, String(index + 1));
+        if (total > 1 && !/\{index\}/i.test(pattern)) {
+            out += '_' + (index + 1);
+        }
+        return out;
+    }
+
+    /* Sample pixels on a downscaled copy of the canvas to decide if a page is
+       essentially blank (all-white / near-white). Cheap enough to run per page. */
+    function isBlankCanvas(canvas) {
+        const w = 40, h = Math.max(1, Math.round(40 * (canvas.height / canvas.width)));
+        const small = document.createElement('canvas');
+        small.width = w; small.height = h;
+        const ctx = small.getContext('2d');
+        ctx.drawImage(canvas, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        let nonWhite = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            if (r < 250 || g < 250 || b < 250) nonWhite++;
+        }
+        small.width = 0; small.height = 0;
+        return (nonWhite / (w * h)) < 0.003; // less than ~0.3% non-white pixels
+    }
+
+    /* ---------- conversion ---------- */
     processBtn.onclick = async () => {
-        if (queuedFiles.length === 0) { showError('Please choose at least one PDF file first.'); return; }
+        const convertible = queuedFiles.filter(f => f.data && !f.error);
+        if (convertible.length === 0) { showError('Please add at least one readable PDF file first.'); return; }
         if (!librariesReady()) return;
 
         cancelRequested = false;
@@ -372,41 +608,48 @@
         progressWrap.style.display = 'block';
         processBtn.disabled = true;
         resetBtn.disabled = true;
+        convertStartTime = Date.now();
 
-        const slideSizeVal = document.getElementById('p2pc-slide-size').value;
-        const scale = parseFloat(document.getElementById('p2pc-quality').value);
-        const rangeStr = document.getElementById('p2pc-page-range').value;
-        const baseName = document.getElementById('p2pc-out-name').value.trim() || 'Presentation';
-        const addNumbers = document.getElementById('p2pc-slide-numbers').checked;
-        const combine = combineCheckbox.checked && queuedFiles.length > 1;
+        const slideSizeVal = slideSizeSelect.value;
+        const scale = parseFloat(qualitySelect.value);
+        const rangeStr = pageRangeInput.value;
+        const namePattern = outNameInput.value.trim() || 'Presentation_{index}';
+        const fitMode = fitModeSelect.value;
+        const bgColor = bgColorInput.value.replace('#', '');
+        const addNumbers = slideNumbersCb.checked;
+        const addTitleSlide = titleSlideCb.checked;
+        const addNotes = speakerNotesCb.checked;
+        const skipBlank = skipBlankCb.checked;
+        const combine = combineCheckbox.checked && convertible.length > 1;
+
+        const slideW = slideSizeVal === '16x9' ? 13.33 : 10;
+        const slideH = 7.5;
 
         try {
-            const totalPagesEach = [];
-            for (const qf of queuedFiles) {
-                const doc = await pdfjsLib.getDocument({ data: qf.data.slice() }).promise;
-                totalPagesEach.push(doc.numPages);
-            }
-            const overallTotal = totalPagesEach.reduce((a, b) => a + b, 0) || 1;
+            const overallTotal = convertible.reduce((sum, f) => sum + Math.min(f.pageCount, parsePageRange(rangeStr, f.pageCount).length || f.pageCount), 0) || 1;
             let processedCount = 0;
-            const generatedFiles = [];
+            let skippedBlankCount = 0;
+            const generatedBlobs = []; // { name, blob }
 
             let sharedPptx = null;
             if (combine) {
                 sharedPptx = new PptxGenJS();
-                sharedPptx.defineLayout({ name: 'P2PC', width: slideSizeVal === '16x9' ? 13.33 : 10, height: slideSizeVal === '16x9' ? 7.5 : 7.5 });
+                sharedPptx.defineLayout({ name: 'P2PC', width: slideW, height: slideH });
                 sharedPptx.layout = 'P2PC';
             }
 
-            for (let f = 0; f < queuedFiles.length; f++) {
+            for (let f = 0; f < convertible.length; f++) {
                 if (cancelRequested) throw new Error('CANCELLED');
-                const qf = queuedFiles[f];
+                const qf = convertible[f];
                 const pptx = combine ? sharedPptx : new PptxGenJS();
                 if (!combine) {
-                    pptx.defineLayout({ name: 'P2PC', width: slideSizeVal === '16x9' ? 13.33 : 10, height: slideSizeVal === '16x9' ? 7.5 : 7.5 });
+                    pptx.defineLayout({ name: 'P2PC', width: slideW, height: slideH });
                     pptx.layout = 'P2PC';
                 }
 
-                const pdf = await pdfjsLib.getDocument({ data: qf.data.slice() }).promise;
+                const params = { data: qf.data.slice() };
+                if (qf.password) params.password = qf.password;
+                const pdf = await pdfjsLib.getDocument(params).promise;
                 const pagesToRender = parsePageRange(rangeStr, pdf.numPages);
 
                 if (pagesToRender.length === 0) {
@@ -414,13 +657,21 @@
                     continue;
                 }
 
+                if (addTitleSlide) {
+                    const titleSlide = pptx.addSlide();
+                    titleSlide.background = { color: 'FFFFFF' };
+                    titleSlide.addText(qf.file.name.replace(/\.pdf$/i, ''), {
+                        x: 0.5, y: slideH / 2 - 0.6, w: slideW - 1, h: 1.2,
+                        fontSize: 28, bold: true, color: '2C3E50', align: 'center'
+                    });
+                    titleSlide.addText(pagesToRender.length + ' page(s) · Generated ' + new Date().toLocaleDateString(), {
+                        x: 0.5, y: slideH / 2 + 0.5, w: slideW - 1, h: 0.5,
+                        fontSize: 12, color: '888888', align: 'center'
+                    });
+                }
+
                 for (const pageNum of pagesToRender) {
                     if (cancelRequested) throw new Error('CANCELLED');
-                    processedCount++;
-                    const pct = Math.round((processedCount / overallTotal) * 100);
-                    progressBar.style.width = pct + '%';
-                    progressPct.innerText = pct + '%';
-                    status.innerText = 'Processing "' + qf.file.name + '" — page ' + pageNum + ' of ' + pdf.numPages;
 
                     const page = await pdf.getPage(pageNum);
                     const viewport = page.getViewport({ scale });
@@ -428,41 +679,109 @@
                     canvas.width = viewport.width;
                     canvas.height = viewport.height;
                     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+
+                    if (skipBlank && isBlankCanvas(canvas)) {
+                        skippedBlankCount++;
+                        canvas.width = 0; canvas.height = 0;
+                        processedCount++;
+                        const pct = Math.round((processedCount / overallTotal) * 100);
+                        progressBar.style.width = pct + '%';
+                        progressPct.innerText = pct + '%';
+                        continue;
+                    }
+
                     const imgData = canvas.toDataURL('image/png');
+                    processedCount++;
+                    const pct = Math.round((processedCount / overallTotal) * 100);
+                    progressBar.style.width = pct + '%';
+                    progressPct.innerText = pct + '%';
+                    status.innerText = 'Processing "' + qf.file.name + '" — page ' + pageNum + ' of ' + pdf.numPages;
+                    const elapsed = (Date.now() - convertStartTime) / 1000;
+                    const rate = processedCount / Math.max(elapsed, 0.01);
+                    const remaining = (overallTotal - processedCount) / Math.max(rate, 0.01);
+                    etaText.innerText = processedCount > 3 ? 'About ' + formatSeconds(remaining) + ' remaining' : '';
 
                     const slide = pptx.addSlide();
-                    slide.addImage({ data: imgData, x: 0, y: 0, w: '100%', h: '100%' });
+                    if (fitMode === 'contain') {
+                        slide.background = { color: bgColor || 'FFFFFF' };
+                        const imgRatio = canvas.width / canvas.height;
+                        const slideRatio = slideW / slideH;
+                        let w, h, x, y;
+                        if (imgRatio > slideRatio) {
+                            w = slideW; h = slideW / imgRatio; x = 0; y = (slideH - h) / 2;
+                        } else {
+                            h = slideH; w = slideH * imgRatio; y = 0; x = (slideW - w) / 2;
+                        }
+                        slide.addImage({ data: imgData, x, y, w, h });
+                    } else {
+                        slide.addImage({ data: imgData, x: 0, y: 0, w: '100%', h: '100%' });
+                    }
+
                     if (addNumbers) {
-                        slide.addText(String(processedCount), {
+                        slide.addText(String(processedCount - skippedBlankCount), {
                             x: '92%', y: '92%', w: '7%', h: '6%',
                             fontSize: 10, color: '363636', align: 'right'
                         });
                     }
+
+                    if (addNotes) {
+                        try {
+                            const textContent = await page.getTextContent();
+                            const pageText = textContent.items.map(it => it.str).join(' ').replace(/\s+/g, ' ').trim();
+                            if (pageText) slide.addNotes(pageText);
+                        } catch (e) { /* notes are best-effort */ }
+                    }
+
                     canvas.width = 0; canvas.height = 0;
                 }
 
                 if (!combine) {
                     status.innerText = 'Generating file for "' + qf.file.name + '"...';
-                    const outName = queuedFiles.length > 1 ? baseName + '_' + (f + 1) + '.pptx' : baseName + '.pptx';
-                    await pptx.writeFile({ fileName: outName });
-                    generatedFiles.push(outName);
+                    const outName = applyNamePattern(namePattern, qf.file.name.replace(/\.[^/.]+$/, ''), f, convertible.length) + '.pptx';
+                    const blob = await pptx.write({ outputType: 'blob' });
+                    generatedBlobs.push({ name: outName, blob });
                 }
             }
 
             if (combine) {
                 status.innerText = 'Generating combined file...';
-                const outName = baseName + '.pptx';
-                await sharedPptx.writeFile({ fileName: outName });
-                generatedFiles.push(outName);
+                const outName = applyNamePattern(namePattern.replace(/\{index\}/gi, ''), 'Presentation', 0, 1).replace(/_+$/, '') + '.pptx';
+                const blob = await sharedPptx.write({ outputType: 'blob' });
+                generatedBlobs.push({ name: outName || 'Presentation.pptx', blob });
             }
 
             progressWrap.style.display = 'none';
 
-            if (generatedFiles.length === 0) {
+            if (generatedBlobs.length === 0) {
                 showError('No slides were generated — check your page range and try again.');
-            } else {
+            } else if (generatedBlobs.length === 1) {
+                const url = URL.createObjectURL(generatedBlobs[0].blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = generatedBlobs[0].name;
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 4000);
+
                 resultArea.style.display = 'block';
-                linksContainer.innerHTML = '<p>Downloaded: ' + escapeHtml(generatedFiles.join(', ')) + '</p><p style="font-weight:normal;color:#555;">Check your downloads folder!</p>';
+                linksContainer.innerHTML = '<p>Downloaded: ' + escapeHtml(generatedBlobs[0].name) + '</p>' +
+                    (skippedBlankCount ? '<p style="font-weight:normal;color:#555;">' + skippedBlankCount + ' blank page(s) were skipped.</p>' : '');
+                resultArea.scrollIntoView({ behavior: 'smooth' });
+            } else {
+                // Multiple separate files: bundle into one ZIP so the browser doesn't
+                // block multiple simultaneous auto-downloads (a real issue with the
+                // previous version of this tool, which called writeFile() repeatedly).
+                status.innerText = 'Packing files into ZIP...';
+                const zip = new JSZip();
+                generatedBlobs.forEach(f => zip.file(f.name, f.blob));
+                const zipBlob = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = url; a.download = 'presentations.zip';
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+                resultArea.style.display = 'block';
+                linksContainer.innerHTML = '<p>Downloaded presentations.zip containing: ' + escapeHtml(generatedBlobs.map(f => f.name).join(', ')) + '</p>' +
+                    (skippedBlankCount ? '<p style="font-weight:normal;color:#555;">' + skippedBlankCount + ' blank page(s) were skipped.</p>' : '');
                 resultArea.scrollIntoView({ behavior: 'smooth' });
             }
 
@@ -480,6 +799,7 @@
             processBtn.disabled = false;
             resetBtn.disabled = false;
             cancelRequested = false;
+            etaText.innerText = '';
         }
     };
 })();
