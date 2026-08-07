@@ -1,0 +1,486 @@
+<div class="p2pc-wrapper" id="p2pc-wrapper">
+    <h2 class="p2pc-main-title">PDF to PPT Converter</h2>
+    <p class="p2pc-main-subtitle">Transform your PDF document(s) into PowerPoint presentations (PPTX) instantly.</p>
+
+    <div class="p2pc-controls">
+        <div class="p2pc-drop-zone" id="p2pc-drop-zone" tabindex="0" role="button" aria-label="Select or drop PDF files to convert to PowerPoint">
+            <input type="file" id="p2pc-file-input" accept=".pdf,application/pdf" multiple style="display:none;">
+            <label for="p2pc-file-input" class="p2pc-file-label">
+                <span class="p2pc-icon">📊</span>
+                <span id="p2pc-label-text">Choose PDF File(s) or Drag &amp; Drop Here</span>
+                <span class="p2pc-sublabel">You can select multiple PDF files at once</span>
+            </label>
+        </div>
+
+        <div id="p2pc-queue-panel" class="p2pc-queue-panel" style="display:none;">
+            <p class="p2pc-panel-title">Files Ready (<span id="p2pc-file-count">0</span>)</p>
+            <div id="p2pc-file-list" class="p2pc-file-list"></div>
+        </div>
+
+        <div id="p2pc-options" class="p2pc-options-panel" style="display:none;">
+            <p class="p2pc-panel-title">Conversion Options</p>
+
+            <div class="p2pc-thumb-row" id="p2pc-thumb-row" style="display:none;">
+                <img id="p2pc-thumb-img" alt="First page preview">
+                <span class="p2pc-thumb-label">Page 1 Preview</span>
+            </div>
+
+            <div class="p2pc-option-grid">
+                <div class="p2pc-option-item">
+                    <label for="p2pc-slide-size">Slide Size</label>
+                    <select id="p2pc-slide-size">
+                        <option value="16x9" selected>Widescreen (16:9)</option>
+                        <option value="4x3">Standard (4:3)</option>
+                    </select>
+                </div>
+                <div class="p2pc-option-item">
+                    <label for="p2pc-quality">Image Quality</label>
+                    <select id="p2pc-quality">
+                        <option value="1.5">Standard (Faster)</option>
+                        <option value="2" selected>High (Recommended)</option>
+                        <option value="3">Ultra (Slower, Large File)</option>
+                    </select>
+                </div>
+                <div class="p2pc-option-item">
+                    <label for="p2pc-page-range">Pages (optional)</label>
+                    <input type="text" id="p2pc-page-range" placeholder="e.g. 1-3,5,8-10 (blank = all)">
+                </div>
+                <div class="p2pc-option-item">
+                    <label for="p2pc-out-name">Output File Name</label>
+                    <input type="text" id="p2pc-out-name" placeholder="Presentation">
+                </div>
+            </div>
+
+            <div class="p2pc-checkbox-row">
+                <label class="p2pc-checkbox-label">
+                    <input type="checkbox" id="p2pc-slide-numbers"> Add slide numbers
+                </label>
+                <label class="p2pc-checkbox-label" id="p2pc-combine-wrap" style="display:none;">
+                    <input type="checkbox" id="p2pc-combine-files"> Combine all PDFs into one PPTX
+                </label>
+            </div>
+
+            <div class="p2pc-btn-row">
+                <button id="p2pc-process-btn" class="p2pc-btn p2pc-btn-primary" type="button">Convert to PPTX &amp; Download</button>
+                <button id="p2pc-reset-btn" class="p2pc-btn p2pc-btn-secondary" type="button">Clear All</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="p2pc-progress-wrap" class="p2pc-progress-wrap" style="display:none;">
+        <div class="p2pc-progress-track">
+            <div id="p2pc-progress-bar" class="p2pc-progress-bar"></div>
+        </div>
+        <div class="p2pc-progress-info">
+            <span id="p2pc-status-bar" class="p2pc-status-msg"></span>
+            <span id="p2pc-progress-pct" class="p2pc-progress-pct">0%</span>
+        </div>
+        <button id="p2pc-cancel-btn" class="p2pc-btn p2pc-btn-cancel" type="button">Cancel Conversion</button>
+    </div>
+
+    <div id="p2pc-result-area" class="p2pc-download-section" style="display:none;">
+        <div class="p2pc-success-icon">🎉</div>
+        <p id="p2pc-result-title">Your PowerPoint presentation is ready!</p>
+        <div id="p2pc-download-links-container"></div>
+        <button id="p2pc-convert-another-btn" class="p2pc-btn p2pc-btn-primary" type="button">Convert Another File</button>
+    </div>
+
+    <div id="p2pc-error-area" class="p2pc-error-msg" style="display:none;"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+
+<style>
+    #p2pc-wrapper, #p2pc-wrapper *, #p2pc-wrapper *::before, #p2pc-wrapper *::after { box-sizing: border-box; }
+    #p2pc-wrapper.p2pc-wrapper { font-family: 'Segoe UI', Arial, sans-serif; width: 100%; max-width: none; margin: 0; color: #444; }
+    #p2pc-wrapper { background: #fff; padding: 40px 20px; border-radius: 20px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); text-align: center; border-top: 5px solid #d35400; }
+    #p2pc-wrapper .p2pc-main-title { font-size: 28px; color: #2c3e50; margin: 0 0 10px; }
+    #p2pc-wrapper .p2pc-main-subtitle { font-size: 15px; color: #777; margin: 0 0 30px; }
+
+    #p2pc-wrapper .p2pc-drop-zone { border: 2px dashed #cbd5e0; padding: 40px 20px; border-radius: 15px; cursor: pointer; transition: 0.3s; background: #fdfdfd; margin-bottom: 20px; outline: none; }
+    #p2pc-wrapper .p2pc-drop-zone:hover, #p2pc-wrapper .p2pc-drop-zone:focus-visible { border-color: #d35400; background: #fff5f0; }
+    #p2pc-wrapper .p2pc-drop-zone.p2pc-dragover { border-color: #d35400; background: #fff5f0; }
+    #p2pc-wrapper .p2pc-file-label { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+    #p2pc-wrapper .p2pc-icon { font-size: 45px; display: block; margin-bottom: 10px; }
+    #p2pc-wrapper .p2pc-sublabel { font-size: 12px; color: #999; margin-top: 6px; }
+
+    #p2pc-wrapper .p2pc-queue-panel, #p2pc-wrapper .p2pc-options-panel { background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #edf2f7; margin-bottom: 20px; text-align: left; }
+    #p2pc-wrapper .p2pc-panel-title { font-weight: 700; color: #2c3e50; margin: 0 0 12px; }
+    #p2pc-wrapper .p2pc-file-list { display: flex; flex-direction: column; gap: 8px; }
+    #p2pc-wrapper .p2pc-file-row { display: flex; align-items: center; justify-content: space-between; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+    #p2pc-wrapper .p2pc-file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #p2pc-wrapper .p2pc-file-warning { font-size: 11px; color: #b45309; margin-top: 4px; }
+    #p2pc-wrapper .p2pc-file-remove { background: #eb5757; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; flex-shrink: 0; margin-left: 10px; }
+    #p2pc-wrapper .p2pc-file-remove:hover { background: #c0392b; }
+
+    #p2pc-wrapper .p2pc-thumb-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    #p2pc-wrapper .p2pc-thumb-row img { width: 70px; height: auto; border: 1px solid #e2e8f0; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    #p2pc-wrapper .p2pc-thumb-label { font-size: 12px; color: #888; }
+
+    #p2pc-wrapper .p2pc-option-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+    #p2pc-wrapper .p2pc-option-item { display: flex; flex-direction: column; }
+    #p2pc-wrapper .p2pc-option-item label { font-size: 13px; font-weight: 600; color: #2c3e50; margin-bottom: 6px; }
+    #p2pc-wrapper .p2pc-option-item select, #p2pc-wrapper .p2pc-option-item input[type="text"] { padding: 10px 12px; border-radius: 8px; border: 1px solid #d0d7e2; font-size: 14px; width: 100%; background: #fff; color: #333; }
+    #p2pc-wrapper .p2pc-option-item select:focus, #p2pc-wrapper .p2pc-option-item input[type="text"]:focus { outline: 2px solid #d35400; border-color: #d35400; }
+    @media (max-width: 600px) { #p2pc-wrapper .p2pc-option-grid { grid-template-columns: 1fr; } }
+
+    #p2pc-wrapper .p2pc-checkbox-row { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 18px; }
+    #p2pc-wrapper .p2pc-checkbox-label { font-size: 13px; color: #2c3e50; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+
+    #p2pc-wrapper .p2pc-btn-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    #p2pc-wrapper .p2pc-btn { border: none; padding: 15px 18px; border-radius: 10px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.3s; flex: 1 1 auto; min-width: 140px; }
+    #p2pc-wrapper .p2pc-btn-primary { background: #d35400; color: #fff; }
+    #p2pc-wrapper .p2pc-btn-primary:hover:not(:disabled) { background: #e67e22; }
+    #p2pc-wrapper .p2pc-btn-secondary { background: #2c3e50; color: #fff; }
+    #p2pc-wrapper .p2pc-btn-secondary:hover:not(:disabled) { background: #1a252f; }
+    #p2pc-wrapper .p2pc-btn-cancel { background: #eb5757; color: #fff; margin-top: 12px; width: 100%; }
+    #p2pc-wrapper .p2pc-btn-cancel:hover:not(:disabled) { background: #c0392b; }
+    #p2pc-wrapper .p2pc-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    #p2pc-wrapper .p2pc-progress-wrap { margin: 20px 0 0; text-align: left; background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #edf2f7; }
+    #p2pc-wrapper .p2pc-progress-track { background: #e2e8f0; border-radius: 20px; height: 14px; overflow: hidden; width: 100%; }
+    #p2pc-wrapper .p2pc-progress-bar { background: linear-gradient(90deg, #d35400, #e67e22); height: 100%; width: 0%; transition: width 0.25s ease; border-radius: 20px; }
+    #p2pc-wrapper .p2pc-progress-info { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; font-weight: 600; color: #2c3e50; }
+
+    #p2pc-wrapper .p2pc-download-section { background: #f0fff4; padding: 25px; border-radius: 15px; border: 1px dashed #27ae60; text-align: center; margin-top: 20px; }
+    #p2pc-wrapper .p2pc-success-icon { font-size: 36px; }
+    #p2pc-wrapper #p2pc-download-links-container { font-weight: bold; color: #27ae60; margin: 10px 0 18px; font-size: 14px; }
+    #p2pc-wrapper .p2pc-error-msg { background: #fdecea; color: #c0392b; border: 1px solid #f5c6cb; padding: 14px 18px; border-radius: 10px; margin-top: 18px; font-size: 14px; text-align: left; }
+
+    @media (max-width: 650px) {
+        #p2pc-wrapper { padding: 28px 15px; }
+        #p2pc-wrapper .p2pc-main-title { font-size: 22px; }
+        #p2pc-wrapper .p2pc-btn-row { flex-direction: column; }
+    }
+</style>
+
+<script>
+(function() {
+    "use strict";
+
+    const wrapper = document.getElementById('p2pc-wrapper');
+    // Guard against this script block running more than once on the same page
+    // (common on WordPress pages where the widget/shortcode gets embedded or
+    // re-rendered more than once). Without this guard, event listeners get
+    // attached multiple times and a single file selection ends up being
+    // processed 2-3x, adding duplicate entries to the queue.
+    if (!wrapper || wrapper.dataset.p2pcInit === 'true') return;
+    wrapper.dataset.p2pcInit = 'true';
+
+    const pdfjsLib = window['pdfjs-dist/build/pdf'];
+    if (pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+    }
+
+    const LARGE_FILE_WARNING_BYTES = 150 * 1024 * 1024; // 150 MB
+
+    const fileInput = document.getElementById('p2pc-file-input');
+    const dropZone = document.getElementById('p2pc-drop-zone');
+    const queuePanel = document.getElementById('p2pc-queue-panel');
+    const fileList = document.getElementById('p2pc-file-list');
+    const fileCountEl = document.getElementById('p2pc-file-count');
+    const optionsPanel = document.getElementById('p2pc-options');
+    const combineWrap = document.getElementById('p2pc-combine-wrap');
+    const combineCheckbox = document.getElementById('p2pc-combine-files');
+    const thumbRow = document.getElementById('p2pc-thumb-row');
+    const thumbImg = document.getElementById('p2pc-thumb-img');
+
+    const processBtn = document.getElementById('p2pc-process-btn');
+    const resetBtn = document.getElementById('p2pc-reset-btn');
+    const cancelBtn = document.getElementById('p2pc-cancel-btn');
+    const convertAnotherBtn = document.getElementById('p2pc-convert-another-btn');
+
+    const progressWrap = document.getElementById('p2pc-progress-wrap');
+    const progressBar = document.getElementById('p2pc-progress-bar');
+    const progressPct = document.getElementById('p2pc-progress-pct');
+    const status = document.getElementById('p2pc-status-bar');
+    const resultArea = document.getElementById('p2pc-result-area');
+    const linksContainer = document.getElementById('p2pc-download-links-container');
+    const errorArea = document.getElementById('p2pc-error-area');
+
+    let queuedFiles = [];
+    let cancelRequested = false;
+    let errorHideTimer = null;
+
+    function showError(msg) {
+        errorArea.innerText = msg;
+        errorArea.style.display = 'block';
+        if (errorHideTimer) clearTimeout(errorHideTimer);
+        errorHideTimer = setTimeout(() => { errorArea.style.display = 'none'; }, 7000);
+    }
+
+    function librariesReady() {
+        if (!window['pdfjs-dist/build/pdf'] || !window.PptxGenJS) {
+            showError('Converter library failed to load — check your connection/ad-blocker and reload the page.');
+            return false;
+        }
+        return true;
+    }
+
+    function resetAll() {
+        queuedFiles = [];
+        fileInput.value = '';
+        fileList.innerHTML = '';
+        queuePanel.style.display = 'none';
+        optionsPanel.style.display = 'none';
+        combineWrap.style.display = 'none';
+        thumbRow.style.display = 'none';
+        resultArea.style.display = 'none';
+        progressWrap.style.display = 'none';
+        errorArea.style.display = 'none';
+        document.getElementById('p2pc-page-range').value = '';
+        document.getElementById('p2pc-out-name').value = '';
+        document.getElementById('p2pc-slide-numbers').checked = false;
+        combineCheckbox.checked = false;
+    }
+
+    function renderQueue() {
+        fileList.innerHTML = '';
+        fileCountEl.innerText = queuedFiles.length;
+        queuedFiles.forEach((f, idx) => {
+            const row = document.createElement('div');
+            row.className = 'p2pc-file-row';
+            const sizeKb = (f.file.size / 1024).toFixed(0);
+            const warning = f.file.size > LARGE_FILE_WARNING_BYTES
+                ? '<div class="p2pc-file-warning">Very large — may slow down or crash your browser.</div>' : '';
+            row.innerHTML = '<span>' + escapeHtml(f.file.name) + ' (' + sizeKb + ' KB)' + warning + '</span>';
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'p2pc-file-remove';
+            removeBtn.innerText = 'Remove';
+            removeBtn.onclick = () => {
+                queuedFiles.splice(idx, 1);
+                if (queuedFiles.length === 0) { resetAll(); return; }
+                renderQueue();
+                combineWrap.style.display = queuedFiles.length > 1 ? 'flex' : 'none';
+            };
+            row.appendChild(removeBtn);
+            fileList.appendChild(row);
+        });
+        queuePanel.style.display = queuedFiles.length ? 'block' : 'none';
+        combineWrap.style.display = queuedFiles.length > 1 ? 'flex' : 'none';
+    }
+
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    async function addFiles(newFiles) {
+        if (!librariesReady()) return;
+
+        const pdfFiles = Array.from(newFiles).filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+        if (pdfFiles.length === 0) {
+            showError('Please select valid PDF file(s) only.');
+            return;
+        }
+        for (const file of pdfFiles) {
+            if (file.size > LARGE_FILE_WARNING_BYTES) {
+                showError('"' + file.name + '" is very large and may slow down or crash your browser.');
+            }
+            try {
+                const buffer = await file.arrayBuffer();
+                queuedFiles.push({ file, data: new Uint8Array(buffer) });
+            } catch (err) {
+                showError('Could not read "' + file.name + '": ' + (err && err.message ? err.message : 'unknown error'));
+            }
+        }
+        renderQueue();
+        optionsPanel.style.display = 'block';
+        resultArea.style.display = 'none';
+
+        if (!document.getElementById('p2pc-out-name').value && queuedFiles.length) {
+            document.getElementById('p2pc-out-name').value = queuedFiles[0].file.name.replace(/\.[^/.]+$/, '');
+        }
+
+        if (queuedFiles.length) {
+            try {
+                const firstDoc = await pdfjsLib.getDocument({ data: queuedFiles[0].data.slice() }).promise;
+                const page = await firstDoc.getPage(1);
+                const viewport = page.getViewport({ scale: 0.3 });
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                thumbImg.src = canvas.toDataURL('image/png');
+                thumbRow.style.display = 'flex';
+            } catch (e) {
+                thumbRow.style.display = 'none';
+                const isPasswordErr = e && (e.name === 'PasswordException' || /password/i.test(e.message || ''));
+                if (isPasswordErr) showError('"' + queuedFiles[0].file.name + '" appears to be password-protected and cannot be previewed or converted.');
+                /* otherwise preview is optional, ignore failures */
+            }
+        }
+    }
+
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length) addFiles(e.target.files);
+        fileInput.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('p2pc-dragover'); });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('p2pc-dragover'); });
+    });
+    dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+    });
+    dropZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
+
+    resetBtn.onclick = resetAll;
+    convertAnotherBtn.onclick = resetAll;
+    cancelBtn.onclick = () => { cancelRequested = true; status.innerText = 'Cancelling...'; };
+
+    function parsePageRange(rangeStr, totalPages) {
+        if (!rangeStr || !rangeStr.trim()) {
+            return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+        const pages = new Set();
+        const parts = rangeStr.split(',');
+        for (let part of parts) {
+            part = part.trim();
+            if (!part) continue;
+            if (part.includes('-')) {
+                const bounds = part.split('-').map(n => parseInt(n.trim(), 10));
+                const a = bounds[0], b = bounds[1];
+                if (!isNaN(a) && !isNaN(b)) {
+                    const start = Math.max(1, Math.min(a, b));
+                    const end = Math.min(totalPages, Math.max(a, b));
+                    for (let p = start; p <= end; p++) pages.add(p);
+                }
+            } else {
+                const n = parseInt(part, 10);
+                if (!isNaN(n) && n >= 1 && n <= totalPages) pages.add(n);
+            }
+        }
+        return Array.from(pages).sort((x, y) => x - y);
+    }
+
+    processBtn.onclick = async () => {
+        if (queuedFiles.length === 0) { showError('Please choose at least one PDF file first.'); return; }
+        if (!librariesReady()) return;
+
+        cancelRequested = false;
+        errorArea.style.display = 'none';
+        resultArea.style.display = 'none';
+        progressWrap.style.display = 'block';
+        processBtn.disabled = true;
+        resetBtn.disabled = true;
+
+        const slideSizeVal = document.getElementById('p2pc-slide-size').value;
+        const scale = parseFloat(document.getElementById('p2pc-quality').value);
+        const rangeStr = document.getElementById('p2pc-page-range').value;
+        const baseName = document.getElementById('p2pc-out-name').value.trim() || 'Presentation';
+        const addNumbers = document.getElementById('p2pc-slide-numbers').checked;
+        const combine = combineCheckbox.checked && queuedFiles.length > 1;
+
+        try {
+            const totalPagesEach = [];
+            for (const qf of queuedFiles) {
+                const doc = await pdfjsLib.getDocument({ data: qf.data.slice() }).promise;
+                totalPagesEach.push(doc.numPages);
+            }
+            const overallTotal = totalPagesEach.reduce((a, b) => a + b, 0) || 1;
+            let processedCount = 0;
+            const generatedFiles = [];
+
+            let sharedPptx = null;
+            if (combine) {
+                sharedPptx = new PptxGenJS();
+                sharedPptx.defineLayout({ name: 'P2PC', width: slideSizeVal === '16x9' ? 13.33 : 10, height: slideSizeVal === '16x9' ? 7.5 : 7.5 });
+                sharedPptx.layout = 'P2PC';
+            }
+
+            for (let f = 0; f < queuedFiles.length; f++) {
+                if (cancelRequested) throw new Error('CANCELLED');
+                const qf = queuedFiles[f];
+                const pptx = combine ? sharedPptx : new PptxGenJS();
+                if (!combine) {
+                    pptx.defineLayout({ name: 'P2PC', width: slideSizeVal === '16x9' ? 13.33 : 10, height: slideSizeVal === '16x9' ? 7.5 : 7.5 });
+                    pptx.layout = 'P2PC';
+                }
+
+                const pdf = await pdfjsLib.getDocument({ data: qf.data.slice() }).promise;
+                const pagesToRender = parsePageRange(rangeStr, pdf.numPages);
+
+                if (pagesToRender.length === 0) {
+                    showError('"' + qf.file.name + '" — no valid pages in range (has ' + pdf.numPages + ' page(s)); skipped.');
+                    continue;
+                }
+
+                for (const pageNum of pagesToRender) {
+                    if (cancelRequested) throw new Error('CANCELLED');
+                    processedCount++;
+                    const pct = Math.round((processedCount / overallTotal) * 100);
+                    progressBar.style.width = pct + '%';
+                    progressPct.innerText = pct + '%';
+                    status.innerText = 'Processing "' + qf.file.name + '" — page ' + pageNum + ' of ' + pdf.numPages;
+
+                    const page = await pdf.getPage(pageNum);
+                    const viewport = page.getViewport({ scale });
+                    const canvas = document.createElement('canvas');
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+                    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                    const imgData = canvas.toDataURL('image/png');
+
+                    const slide = pptx.addSlide();
+                    slide.addImage({ data: imgData, x: 0, y: 0, w: '100%', h: '100%' });
+                    if (addNumbers) {
+                        slide.addText(String(processedCount), {
+                            x: '92%', y: '92%', w: '7%', h: '6%',
+                            fontSize: 10, color: '363636', align: 'right'
+                        });
+                    }
+                    canvas.width = 0; canvas.height = 0;
+                }
+
+                if (!combine) {
+                    status.innerText = 'Generating file for "' + qf.file.name + '"...';
+                    const outName = queuedFiles.length > 1 ? baseName + '_' + (f + 1) + '.pptx' : baseName + '.pptx';
+                    await pptx.writeFile({ fileName: outName });
+                    generatedFiles.push(outName);
+                }
+            }
+
+            if (combine) {
+                status.innerText = 'Generating combined file...';
+                const outName = baseName + '.pptx';
+                await sharedPptx.writeFile({ fileName: outName });
+                generatedFiles.push(outName);
+            }
+
+            progressWrap.style.display = 'none';
+
+            if (generatedFiles.length === 0) {
+                showError('No slides were generated — check your page range and try again.');
+            } else {
+                resultArea.style.display = 'block';
+                linksContainer.innerHTML = '<p>Downloaded: ' + escapeHtml(generatedFiles.join(', ')) + '</p><p style="font-weight:normal;color:#555;">Check your downloads folder!</p>';
+                resultArea.scrollIntoView({ behavior: 'smooth' });
+            }
+
+        } catch (err) {
+            progressWrap.style.display = 'none';
+            if (err && err.message === 'CANCELLED') {
+                showError('Conversion cancelled.');
+            } else {
+                console.error('PDF to PPT conversion failed', err);
+                const isPasswordErr = err && (err.name === 'PasswordException' || /password/i.test(err.message || ''));
+                const detail = isPasswordErr ? 'one of the PDFs is password-protected' : (err && err.message ? err.message : 'unknown error — check the browser console for details');
+                showError('Error during conversion: ' + detail);
+            }
+        } finally {
+            processBtn.disabled = false;
+            resetBtn.disabled = false;
+            cancelRequested = false;
+        }
+    };
+})();
+</script>
